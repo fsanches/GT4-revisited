@@ -34,12 +34,12 @@ jobs:
           test "$(plutil -extract CFBundleIdentifier raw Payload/gt4r.app/Info.plist)" = com.fsanches.gt4revisited
       - name: Sign and encrypt
         env:
-          SETUP: ${{ secrets.GT4_IOS }}
+          SETUP: ${{ secrets.GT4_IOS_SECRET }}
         run: |
           set -euo pipefail
           umask 077
           fail() { echo "::error::$1"; exit 1; }
-          [[ -n "$SETUP" ]] || fail 'GT4_IOS unavailable'
+          [[ -n "$SETUP" ]] || fail 'GT4_IOS_SECRET unavailable'
           clean=$(printf '%s' "$SETUP" | tr -d '[:space:]')
           unset SETUP
           [[ "$clean" == *.* ]] || fail 'Setup separator missing'
