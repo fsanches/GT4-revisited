@@ -1,0 +1,76 @@
+name: Sign personal iOS archive
+on:
+  push:
+    branches: [chore/ios-ipa-actions]
+    paths: ['.github/sign-request']
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: read
+jobs:
+  sign:
+    if: github.repository == 'fsanches/GT4-revisited' && github.actor == 'fsanches' && github.ref == 'refs/heads/chore/ios-ipa-actions'
+    runs-on: macos-26
+    timeout-minutes: 15
+    steps:
+      - name: Fetch verified unsigned build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          command -v 7zz || brew install sevenzip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17822403816/zip" > build.zip
+          echo '96af9ca44c664bf6588aa08256fad22a3631e2edb6dd6d58418304512824e711  build.zip' | shasum -a 256 -c -
+          unzip -q build.zip gt4r-ios-unsigned.ipa
+          ditto -x -k gt4r-ios-unsigned.ipa .
+          test -x Payload/gt4r.app/gt4r
+          test "$(plutil -extract CFBundleIdentifier raw Payload/gt4r.app/Info.plist)" = com.fsanches.gt4revisited
+      - name: Sign and encrypt
+        env:
+          CERT: ${{ secrets.IOS_P12_BASE64 }}
+          PASS: ${{ secrets.IOS_P12_PASSWORD }}
+          PROFILE: ${{ secrets.IOS_PROFILE_BASE64 }}
+          ZIP_PASS: ${{ secrets.IOS_ZIP_PASSWORD }}
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$CERT" && test -n "$PASS" && test -n "$PROFILE" || exit 1
+          test "${#ZIP_PASS}" -ge 20
+          app=Payload/gt4r.app
+          dir=$(mktemp -d)
+          kc="$dir/sign.keychain-db"
+          trap 'security delete-keychain "$kc" || true; rm -rf "$dir" Payload GT4.ipa' EXIT
+          printf '%s' "$CERT" | base64 -D > "$dir/key.p12"
+          printf '%s' "$PROFILE" | base64 -D > "$app/embedded.mobileprovision"
+          security cms -D -i "$app/embedded.mobileprovision" -o "$dir/profile.plist"
+          cd "$dir"
+          python3 - <<'PY'
+          import plistlib,hashlib,datetime
+          p=plistlib.load(open('profile.plist','rb'))
+          e=p['Entitlements']
+          assert e['application-identifier']=='7ZCD93YSL2.com.fsanches.gt4revisited'
+          assert p['ProvisionedDevices'] and not e.get('get-task-allow')
+          assert p['ExpirationDate']>datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+          plistlib.dump(e,open('ent.plist','wb'))
+          open('id','w').write(hashlib.sha1(p['DeveloperCertificates'][0]).hexdigest().upper())
+          PY
+          cd - >/dev/null
+          pw=$(openssl rand -hex 24)
+          security create-keychain -p "$pw" "$kc"
+          security unlock-keychain -p "$pw" "$kc"
+          security list-keychains -d user -s "$kc"
+          security import "$dir/key.p12" -k "$kc" -P "$PASS" -T /usr/bin/codesign >/dev/null
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$pw" "$kc" >/dev/null
+          id=$(cat "$dir/id")
+          security find-identity -v -p codesigning "$kc" | grep -F "$id" >/dev/null
+          codesign -f -s "$id" --keychain "$kc" --entitlements "$dir/ent.plist" --generate-entitlement-der "$app"
+          codesign --verify --deep --strict "$app"
+          ditto -c -k --keepParent Payload GT4.ipa
+          7zz a -tzip -mem=AES256 -p"$ZIP_PASS" GT4-protected.zip GT4.ipa >/dev/null
+          7zz t -p"$ZIP_PASS" GT4-protected.zip >/dev/null
+      - uses: actions/upload-artifact@v4
+        with:
+          name: encrypted-device-build
+          path: GT4-protected.zip
+          retention-days: 1
+          if-no-files-found: error
