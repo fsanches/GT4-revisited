@@ -27,13 +27,20 @@ jobs:
           test "$(plutil -extract CFBundleIdentifier raw Payload/gt4r.app/Info.plist)" = com.fsanches.gt4revisited
       - name: Sign and encrypt
         env:
-          CERT: ${{ secrets.IOS_P12_BASE64 }}
-          PASS: ${{ secrets.IOS_P12_PASSWORD }}
-          PROFILE: ${{ secrets.IOS_PROFILE_BASE64 }}
-          ZIP_PASS: ${{ secrets.IOS_ZIP_PASSWORD }}
+          SETUP: ${{ secrets.GT4_IOS }}
         run: |
           set -euo pipefail
           umask 077
+          {
+            IFS= read -r PASS
+            IFS= read -r ZIP_PASS
+            IFS= read -r DATA
+          } <<< "$(printf '%s' "$SETUP" | tr -d '\r')"
+          unset SETUP
+          CERT=${DATA%%.*}
+          PROFILE=${DATA#*.}
+          [[ "$CERT" != "$PROFILE" && "$ZIP_PASS" =~ ^[a-f0-9]{32}$ ]] || exit 1
+          printf '::add-mask::%s\n' "$PASS" "$ZIP_PASS" "$CERT" "$PROFILE"
           test -n "$CERT" && test -n "$PASS" && test -n "$PROFILE" || exit 1
           test "${#ZIP_PASS}" -ge 20
           app=Payload/gt4r.app
