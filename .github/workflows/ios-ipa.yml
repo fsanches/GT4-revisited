@@ -9,7 +9,7 @@ permissions:
 jobs:
   build:
     if: github.repository == 'fsanches/GT4-revisited'
-    runs-on: macos-15
+    runs-on: macos-26
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
@@ -37,3 +37,4 @@ jobs:
           path: gt4r-ios-unsigned.ipa
           if-no-files-found: error
           retention-days: 7
+
