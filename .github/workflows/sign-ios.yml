@@ -38,15 +38,20 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          {
-            IFS= read -r PASS
-            IFS= read -r ZIP_PASS
-            IFS= read -r DATA
-          } <<< "$(printf '%s' "$SETUP" | tr -d '\r')"
+          fail() { echo "::error::$1"; exit 1; }
+          [[ -n "$SETUP" ]] || fail 'GT4_IOS unavailable'
+          clean=$(printf '%s' "$SETUP" | tr -d '[:space:]')
           unset SETUP
-          CERT=${DATA%%.*}
-          PROFILE=${DATA#*.}
-          [[ "$CERT" != "$PROFILE" && "$ZIP_PASS" =~ ^[a-f0-9]{32}$ ]] || exit 1
+          [[ "$clean" == *.* ]] || fail 'Setup separator missing'
+          PROFILE=${clean##*.}
+          left=${clean%.*}
+          [[ "$left" == *MI* ]] || fail 'Missing certificate data'
+          [[ "$left" =~ ^(.+)([a-f0-9]{32})(MI[A-Za-z0-9+/=]+)$ ]] || fail 'Expected password then setup including archive password'
+          PASS=${BASH_REMATCH[1]}
+          ZIP_PASS=${BASH_REMATCH[2]}
+          CERT=${BASH_REMATCH[3]}
+          [[ "${#PASS}" == 24 ]] || fail 'Check Expo password length'
+          [[ "${#CERT}" == 4076 && "${#PROFILE}" == 18056 ]] || fail 'Truncated setup'
           printf '::add-mask::%s\n' "$PASS" "$ZIP_PASS" "$CERT" "$PROFILE"
           test -n "$CERT" && test -n "$PASS" && test -n "$PROFILE" || exit 1
           test "${#ZIP_PASS}" -ge 20
@@ -56,6 +61,7 @@ jobs:
           trap 'security delete-keychain "$kc" || true; rm -rf "$dir" Payload GT4.ipa' EXIT
           printf '%s' "$CERT" | base64 -D > "$dir/key.p12"
           printf '%s' "$PROFILE" | base64 -D > "$app/embedded.mobileprovision"
+          echo "Checking profile"
           security cms -D -i "$app/embedded.mobileprovision" -o "$dir/profile.plist"
           cd "$dir"
           python3 - <<'PY'
@@ -73,9 +79,11 @@ jobs:
           security create-keychain -p "$pw" "$kc"
           security unlock-keychain -p "$pw" "$kc"
           security list-keychains -d user -s "$kc"
+          echo "Importing identity"
           security import "$dir/key.p12" -k "$kc" -P "$PASS" -T /usr/bin/codesign >/dev/null
           security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$pw" "$kc" >/dev/null
           id=$(cat "$dir/id")
+          echo "Matching certificate"
           security find-identity -v -p codesigning "$kc" | grep -F "$id" >/dev/null
           codesign -f -s "$id" --keychain "$kc" --entitlements "$dir/ent.plist" --generate-entitlement-der "$app"
           codesign --verify --deep --strict "$app"
