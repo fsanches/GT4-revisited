@@ -10,7 +10,7 @@ permissions:
 jobs:
   sign:
     if: github.repository == 'fsanches/GT4-revisited' && github.actor == 'fsanches' && github.ref == 'refs/heads/chore/ios-ipa-actions'
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 15
     steps:
       - name: Fetch verified unsigned build
@@ -18,7 +18,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          command -v 7zz || brew install sevenzip
+          command -v 7zz || command -v 7z || brew install sevenzip
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17822403816/zip" > build.zip
           echo '96af9ca44c664bf6588aa08256fad22a3631e2edb6dd6d58418304512824e711  build.zip' | shasum -a 256 -c -
           unzip -q build.zip gt4r-ios-unsigned.ipa
@@ -80,8 +80,8 @@ jobs:
           codesign -f -s "$id" --keychain "$kc" --entitlements "$dir/ent.plist" --generate-entitlement-der "$app"
           codesign --verify --deep --strict "$app"
           ditto -c -k --keepParent Payload GT4.ipa
-          7zz a -tzip -mem=AES256 -p"$ZIP_PASS" GT4-protected.zip GT4.ipa >/dev/null
-          7zz t -p"$ZIP_PASS" GT4-protected.zip >/dev/null
+          "$(command -v 7zz || command -v 7z)" a -tzip -mem=AES256 -p"$ZIP_PASS" GT4-protected.zip GT4.ipa >/dev/null
+          "$(command -v 7zz || command -v 7z)" t -p"$ZIP_PASS" GT4-protected.zip >/dev/null
       - uses: actions/upload-artifact@v4
         with:
           name: encrypted-device-build
