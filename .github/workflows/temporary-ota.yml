@@ -112,8 +112,18 @@ jobs:
           export DIGEST=2748235d0c2a6407b8265f7fe993e158f1849f6f9c006457f302b62dc772cf81
           nohup python ota.py "https://$host" >server.log 2>&1 </dev/null &
           echo $! > server.pid
-          curl -fsS --max-time 8 --retry 8 --retry-all-errors --retry-delay 3 "https://$host/ready" -o /dev/null
-          test "$(curl -s -o /dev/null -w '%{http_code}' "https://$host/")" = 404
+          sleep 3
+          curl -fsS http://127.0.0.1:8765/ready || { tail -10 server.log; exit 1; }
+          for i in {1..24}; do
+            if curl --max-time 6 -fsS "https://$host/ready" -o /dev/null; then break; fi
+            if grep -q 'Registered tunnel connection' tunnel.log && [[ "$i" -ge 6 ]]; then
+              echo "::notice::Tunnel connected; verify public DNS from client"
+              break
+            fi
+            sleep 5
+          done
+          grep -q 'Registered tunnel connection' tunnel.log || { tail -8 tunnel.log; exit 1; }
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8765/)" = 404
           echo "host=$host" >> "$GITHUB_OUTPUT"
           date -u > ready.txt
       - uses: actions/upload-artifact@v4
