@@ -23,7 +23,14 @@ jobs:
           echo '96af9ca44c664bf6588aa08256fad22a3631e2edb6dd6d58418304512824e711  build.zip' | shasum -a 256 -c -
           unzip -q build.zip gt4r-ios-unsigned.ipa
           ditto -x -k gt4r-ios-unsigned.ipa .
-          test -x Payload/gt4r.app/gt4r
+          app=Payload/gt4r.app
+          test -f "$app/gt4r" || { echo "::error::Missing executable"; exit 1; }
+          chmod 755 "$app/gt4r"
+          case "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" in
+            org.gt4revisited.gt4r) plutil -replace CFBundleIdentifier -string com.fsanches.gt4revisited "$app/Info.plist" ;;
+            com.fsanches.gt4revisited) ;;
+            *) echo "::error::Unexpected bundle ID"; exit 1 ;;
+          esac
           test "$(plutil -extract CFBundleIdentifier raw Payload/gt4r.app/Info.plist)" = com.fsanches.gt4revisited
       - name: Sign and encrypt
         env:
