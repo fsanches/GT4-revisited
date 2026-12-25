@@ -1,0 +1,39 @@
+name: iOS IPA (personal build)
+on:
+  workflow_dispatch:
+  push:
+    branches: [chore/ios-ipa-actions]
+    paths: ['.github/workflows/ios-ipa.yml']
+permissions:
+  contents: read
+jobs:
+  build:
+    if: github.repository == 'fsanches/GT4-revisited'
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          cmake --version
+      - name: Configure
+        run: |
+          cmake -S . -B build-ios -G Xcode -DCMAKE_SYSTEM_NAME=iOS -DCMAKE_OSX_DEPLOYMENT_TARGET=16.0 -DCMAKE_OSX_ARCHITECTURES=arm64 -DGT4R_IOS_BUNDLE_ID=com.fsanches.gt4revisited
+      - name: Build unsigned device app
+        run: cmake --build build-ios --config Release --target gt4r -- CODE_SIGNING_ALLOWED=NO
+      - name: Package unsigned IPA
+        run: |
+          mkdir -p Payload
+          ditto build-ios/Release-iphoneos/gt4r.app Payload/gt4r.app
+          /usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' Payload/gt4r.app/Info.plist
+          ditto -c -k --keepParent Payload gt4r-ios-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gt4r-ios-unsigned
+          path: gt4r-ios-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 7
