@@ -1,3 +1,4 @@
 Sign verified iOS build 51718570742
 Apply personal bundle identifier before signing unsigned CMake build
 Use standard Intel macOS for signing the arm64 archive
+Handle mobile clipboard whitespace and diagnose signing input without logging secrets
