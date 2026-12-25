@@ -1,0 +1,135 @@
+name: Temporary personal OTA
+on:
+  push:
+    branches: [chore/ios-ipa-actions]
+    paths: ['.github/workflows/temporary-ota.yml']
+permissions:
+  actions: read
+  contents: read
+jobs:
+  serve:
+    if: github.repository == 'fsanches/GT4-revisited' && github.actor == 'fsanches'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Verify encrypted archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17826066349/zip" > artifact.zip
+          echo '45b7533a305d657f4117038193e15c9d7fecce1b4f6d5d2c750ee2fa91d467b7  artifact.zip' | sha256sum -c -
+          unzip -q artifact.zip GT4-protected.zip
+      - name: Extract only signed IPA
+        env:
+          SETUP: ${{ secrets.GT4_IOS_SECRET }}
+        run: |
+          set -euo pipefail
+          umask 077
+          clean=$(printf '%s' "$SETUP" | tr -d '[:space:]')
+          unset SETUP
+          pass=${clean:24:32}
+          unset clean
+          [[ "$pass" =~ ^[a-f0-9]{32}$ ]] || exit 1
+          echo "::add-mask::$pass"
+          7z x -p"$pass" GT4-protected.zip GT4.ipa >/dev/null
+      - name: Validate app and installation endpoints
+        run: |
+          set -euo pipefail
+          cat > ota.py <<'PY'
+          import hashlib,hmac,os,plistlib,re,sys,zipfile
+          from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
+          from urllib.parse import quote,urlsplit
+          origin=sys.argv[1]
+          ipa=open('GT4.ipa','rb').read()
+          with zipfile.ZipFile('GT4.ipa') as z:
+              assert z.testzip() is None
+              assert 'Payload/gt4r.app/embedded.mobileprovision' in z.namelist()
+              assert 'Payload/gt4r.app/_CodeSignature/CodeResources' in z.namelist()
+              info=plistlib.loads(z.read('Payload/gt4r.app/Info.plist'))
+          assert info['CFBundleIdentifier']=='com.fsanches.gt4revisited'
+          def payload(base):
+              item={'assets':[{'kind':'software-package','url':base+'/GT4.ipa'}],
+                    'metadata':{'bundle-identifier':info['CFBundleIdentifier'],'bundle-version':str(info['CFBundleVersion']),'kind':'software','title':'GT4 Revisited'}}
+              xml=plistlib.dumps({'items':[item]})
+              link='itms-services://?action=download-manifest&amp;url='+quote(base+'/manifest.plist',safe='')
+              html=f"""<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>GT4 Revisited</title><style>body{{background:#101620;color:white;font:18px system-ui;margin:15vh auto;padding:24px;max-width:440px}}small{{color:#88e4cb}}a{{display:block;text-align:center;background:#88e4cb;color:#101620;font-weight:700;padding:18px;border-radius:14px;text-decoration:none}}p{{line-height:1.5;color:#d0d9e3}}</style><small>iOS · AD HOC</small><h1>GT4 Revisited</h1><p>Abra esta página no Safari. Toque no botão e confirme a instalação no iPhone.</p><a href="{link}">Instalar GT4</a><p>Confira o ícone na Tela de Início. Ao abrir o app, selecione sua ISO ou CHD.</p></html>"""
+              return {'':('text/html; charset=utf-8',html.encode()),'manifest.plist':('text/xml',xml),'GT4.ipa':('application/octet-stream',ipa)}
+          class Serve(BaseHTTPRequestHandler):
+              def log_message(self,*args):pass
+              def do_HEAD(self):self.do_GET()
+              def do_GET(self):
+                  path=urlsplit(self.path).path
+                  if path=='/ready':
+                      self.send_response(204);self.end_headers();return
+                  m=re.fullmatch(r'/([0-9a-f]{48})(?:/(manifest\.plist|GT4\.ipa)?)?',path)
+                  if not m or not hmac.compare_digest(hashlib.sha256(m[1].encode()).hexdigest(),os.environ['DIGEST']):
+                      self.send_error(404);return
+                  kind,data=payload(origin+'/'+m[1])[m[2] or '']
+                  total=len(data)
+                  r=re.fullmatch(r'bytes=(\d+)-(\d*)',self.headers.get('Range',''))
+                  if r:
+                      start=int(r[1]);end=min(total-1,int(r[2] or total-1))
+                      if start>end:self.send_error(416);return
+                      self.send_response(206);self.send_header('Content-Range',f'bytes {start}-{end}/{total}')
+                      data=data[start:end+1]
+                  else:self.send_response(200)
+                  self.send_header('Content-Type',kind)
+                  self.send_header('Cache-Control','private, no-store')
+                  self.send_header('X-Robots-Tag','noindex, nofollow')
+                  self.send_header('Accept-Ranges','bytes')
+                  self.send_header('Content-Length',str(len(data)));self.end_headers()
+                  if self.command=='GET':self.wfile.write(data)
+          if __name__=='__main__':ThreadingHTTPServer(('127.0.0.1',8765),Serve).serve_forever()
+          PY
+          python - https://example.org <<'PY'
+          import ota,plistlib,os,secrets,threading,urllib.request
+          token=secrets.token_hex(24)
+          os.environ['DIGEST']=ota.hashlib.sha256(token.encode()).hexdigest()
+          server=ota.ThreadingHTTPServer(('127.0.0.1',0),ota.Serve)
+          threading.Thread(target=server.serve_forever,daemon=True).start()
+          base='http://127.0.0.1:%d/%s'%(server.server_port,token)
+          get=lambda suffix:urllib.request.urlopen(base+suffix).read()
+          assert b'itms-services:' in get('')
+          assert plistlib.loads(get('/manifest.plist'))['items'][0]['assets'][0]['url']=='https://example.org/'+token+'/GT4.ipa'
+          assert get('/GT4.ipa')==ota.ipa
+          server.shutdown()
+          PY
+      - name: Open short-lived HTTPS endpoint
+        id: tunnel
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -o cloudflared
+          chmod +x cloudflared
+          nohup ./cloudflared tunnel --no-autoupdate --protocol http2 --url http://127.0.0.1:8765 >tunnel.log 2>&1 </dev/null &
+          echo $! > tunnel.pid
+          for i in {1..40}; do
+            host=$(grep -Eo '[a-z0-9-]+\.trycloudflare\.com' tunnel.log | head -1 || true)
+            if [[ -n "$host" ]]; then break; fi
+            sleep 1
+          done
+          test -n "$host"
+          export DIGEST=2748235d0c2a6407b8265f7fe993e158f1849f6f9c006457f302b62dc772cf81
+          nohup python ota.py "https://$host" >server.log 2>&1 </dev/null &
+          echo $! > server.pid
+          curl -fsS --max-time 8 --retry 8 --retry-all-errors --retry-delay 3 "https://$host/ready" -o /dev/null
+          test "$(curl -s -o /dev/null -w '%{http_code}' "https://$host/")" = 404
+          echo "host=$host" >> "$GITHUB_OUTPUT"
+          date -u > ready.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.tunnel.outputs.host }}
+          path: ready.txt
+          retention-days: 1
+      - name: Keep endpoint available for 30 minutes
+        run: |
+          for i in {1..180}; do
+            kill -0 "$(cat server.pid)" "$(cat tunnel.pid)" || exit 1
+            sleep 10
+          done
+      - if: always()
+        run: |
+          for f in server.pid tunnel.pid; do
+            if test -s "$f"; then kill "$(cat "$f")" || true; fi
+          done
+          rm -f GT4.ipa GT4-protected.zip artifact.zip
