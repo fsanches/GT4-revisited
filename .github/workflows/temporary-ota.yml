@@ -7,7 +7,33 @@ permissions:
   actions: read
   contents: read
 jobs:
+  verify:
+    if: github.repository == 'fsanches/GT4-revisited' && github.actor == 'fsanches' && github.ref == 'refs/heads/chore/ios-ipa-actions'
+    runs-on: ubuntu-latest
+    timeout-minutes: 118
+    outputs:
+      artifact: ${{ steps.check.outputs.artifact }}
+      digest: ${{ steps.check.outputs.digest }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          url="repos/$GITHUB_REPOSITORY/actions/runs/52032190421"
+          for i in {1..225}; do
+            run=$(gh api "$url")
+            jq -e '.head_sha=="7c245bb71f3b0de5a13d1410db47c7eb165a39db" and .workflow_id==467625196 and .run_attempt==1' <<< "$run" >/dev/null
+            if jq -e '.status=="completed"' <<< "$run" >/dev/null; then break; fi
+            sleep 30
+          done
+          jq -e '.conclusion=="success"' <<< "$run" >/dev/null
+          gh api "$url/artifacts" | jq -er '
+            [.artifacts[] | select(.name=="encrypted-device-build" and .expired==false)] |
+            select(length==1) | .[0] | select(.digest|test("^sha256:[0-9a-f]{64}$")) |
+            "artifact=\(.id)\ndigest=\(.digest[7:])"' >> "$GITHUB_OUTPUT"
   serve:
+    needs: verify
     if: github.repository == 'fsanches/GT4-revisited' && github.actor == 'fsanches'
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -17,8 +43,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17826066349/zip" > artifact.zip
-          echo '45b7533a305d657f4117038193e15c9d7fecce1b4f6d5d2c750ee2fa91d467b7  artifact.zip' | sha256sum -c -
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/${{ needs.verify.outputs.artifact }}/zip" > artifact.zip
+          echo '${{ needs.verify.outputs.digest }}  artifact.zip' | sha256sum -c -
           unzip -q artifact.zip GT4-protected.zip
       - name: Extract only signed IPA
         env:
@@ -109,7 +135,7 @@ jobs:
             sleep 1
           done
           test -n "$host"
-          export DIGEST=2748235d0c2a6407b8265f7fe993e158f1849f6f9c006457f302b62dc772cf81
+          export DIGEST=1b3c2c4b8241bf2fc6b12e976aa8b009cc487d7c3a105bea6c58e47c3321c680
           nohup python ota.py "https://$host" >server.log 2>&1 </dev/null &
           echo $! > server.pid
           sleep 3
