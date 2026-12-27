@@ -1,0 +1,260 @@
+name: iPad landscape 0.4.1
+on:
+  workflow_dispatch:
+  push:
+    branches: [chore/ios-ipa-actions]
+    paths: ['.github/workflows/ipad-landscape.yml']
+permissions:
+  contents: read
+  actions: read
+jobs:
+  sign:
+    if: github.repository == 'fsanches/GT4-revisited' && github.actor == 'fsanches' && github.ref == 'refs/heads/chore/ios-ipa-actions'
+    runs-on: macos-26-intel
+    timeout-minutes: 15
+    outputs:
+      artifact: ${{ steps.save.outputs.artifact-id }}
+      digest: ${{ steps.save.outputs.artifact-digest }}
+    steps:
+      - name: Fetch verified unsigned build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          command -v 7zz || command -v 7z || brew install sevenzip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17948693252/zip" > build.zip
+          echo '6ac34947263f6cc766b78546297a1b8b4cd6fbffd4a3841dfccc4f9b2432829c  build.zip' | shasum -a 256 -c -
+          unzip -q build.zip gt4r-ios-unsigned.ipa
+          ditto -x -k gt4r-ios-unsigned.ipa .
+          app=Payload/gt4r.app
+          test -f "$app/gt4r" || { echo "::error::Missing executable"; exit 1; }
+          chmod 755 "$app/gt4r"
+          case "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" in
+            org.gt4revisited.gt4r) plutil -replace CFBundleIdentifier -string com.fsanches.gt4revisited "$app/Info.plist" ;;
+            com.fsanches.gt4revisited) ;;
+            *) echo "::error::Unexpected bundle ID"; exit 1 ;;
+          esac
+          test "$(plutil -extract CFBundleIdentifier raw Payload/gt4r.app/Info.plist)" = com.fsanches.gt4revisited
+      - name: Inspect original and set explicit tablet landscape settings
+        run: |
+          python3 - <<'PY'
+          import plistlib,pathlib
+          file=pathlib.Path('Payload/gt4r.app/Info.plist')
+          p=plistlib.loads(file.read_bytes())
+          for key in sorted(p):
+              if key.startswith(('UIDeviceFamily','UISupportedInterface','UIRequiresFull','UILaunchScreen','CFBundleVersion')):
+                  print('Original',key,p[key])
+          modes=['UIInterfaceOrientationLandscapeLeft','UIInterfaceOrientationLandscapeRight']
+          p['UIDeviceFamily']=[1,2]
+          p['UISupportedInterfaceOrientations']=modes
+          p['UISupportedInterfaceOrientations~ipad']=modes
+          p['UIRequiresFullScreen']=True
+          p['UIRequiresFullScreen~ipad']=True
+          p['UILaunchScreen']={}
+          p['CFBundleVersion']='401.2'
+          file.write_bytes(plistlib.dumps(p,fmt=plistlib.FMT_BINARY))
+          PY
+      - name: Sign and encrypt
+        env:
+          SETUP: ${{ secrets.GT4_IOS_SECRET }}
+        run: |
+          set -euo pipefail
+          umask 077
+          fail() { echo "::error::$1"; exit 1; }
+          [[ -n "$SETUP" ]] || fail 'GT4_IOS_SECRET unavailable'
+          clean=$(printf '%s' "$SETUP" | tr -d '[:space:]')
+          unset SETUP
+          [[ "$clean" == *.* ]] || fail 'Setup separator missing'
+          PROFILE=${clean##*.}
+          left=${clean%.*}
+          [[ "$left" == *MI* ]] || fail 'Missing certificate data'
+          [[ "$left" =~ ^(.+)([a-f0-9]{32})(MI[A-Za-z0-9+/=]+)$ ]] || fail 'Expected password then setup including archive password'
+          PASS=${BASH_REMATCH[1]}
+          ZIP_PASS=${BASH_REMATCH[2]}
+          CERT=${BASH_REMATCH[3]}
+          [[ "${#PASS}" == 24 ]] || fail 'Check Expo password length'
+          [[ "${#CERT}" == 4076 && "${#PROFILE}" == 18056 ]] || fail 'Truncated setup'
+          printf '::add-mask::%s\n' "$PASS" "$ZIP_PASS" "$CERT" "$PROFILE"
+          test -n "$CERT" && test -n "$PASS" && test -n "$PROFILE" || exit 1
+          test "${#ZIP_PASS}" -ge 20
+          app=Payload/gt4r.app
+          dir=$(mktemp -d)
+          kc="$dir/sign.keychain-db"
+          trap 'security delete-keychain "$kc" || true; rm -rf "$dir" Payload GT4.ipa' EXIT
+          printf '%s' "$CERT" | base64 -D > "$dir/key.p12"
+          printf '%s' "$PROFILE" | base64 -D > "$app/embedded.mobileprovision"
+          echo "Checking profile"
+          security cms -D -i "$app/embedded.mobileprovision" -o "$dir/profile.plist"
+          cd "$dir"
+          python3 - <<'PY'
+          import plistlib,hashlib,datetime
+          p=plistlib.load(open('profile.plist','rb'))
+          e=p['Entitlements']
+          assert e['application-identifier']=='7ZCD93YSL2.com.fsanches.gt4revisited'
+          assert p['ProvisionedDevices'] and not e.get('get-task-allow')
+          assert p['ExpirationDate']>datetime.datetime.now(datetime.timezone.utc).replace(tzinfo=None)
+          plistlib.dump(e,open('ent.plist','wb'))
+          open('id','w').write(hashlib.sha1(p['DeveloperCertificates'][0]).hexdigest().upper())
+          PY
+          cd - >/dev/null
+          pw=$(openssl rand -hex 24)
+          security create-keychain -p "$pw" "$kc"
+          security unlock-keychain -p "$pw" "$kc"
+          security list-keychains -d user -s "$kc"
+          echo "Importing identity"
+          security import "$dir/key.p12" -k "$kc" -P "$PASS" -T /usr/bin/codesign >/dev/null
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$pw" "$kc" >/dev/null
+          id=$(cat "$dir/id")
+          echo "Matching certificate"
+          security find-identity -v -p codesigning "$kc" | grep -F "$id" >/dev/null
+          codesign -f -s "$id" --keychain "$kc" --entitlements "$dir/ent.plist" --generate-entitlement-der "$app"
+          codesign --verify --deep --strict "$app"
+          ditto -c -k --keepParent Payload GT4.ipa
+          "$(command -v 7zz || command -v 7z)" a -tzip -mem=AES256 -p"$ZIP_PASS" GT4-protected.zip GT4.ipa >/dev/null
+          "$(command -v 7zz || command -v 7z)" t -p"$ZIP_PASS" GT4-protected.zip >/dev/null
+      - uses: actions/upload-artifact@v4
+        id: save
+        with:
+          name: encrypted-device-build
+          path: GT4-protected.zip
+          retention-days: 1
+          if-no-files-found: error
+  serve:
+    needs: sign
+    if: github.repository == 'fsanches/GT4-revisited' && github.actor == 'fsanches'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - name: Verify encrypted archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/${{ needs.sign.outputs.artifact }}/zip" > artifact.zip
+          echo '${{ needs.sign.outputs.digest }}  artifact.zip' | sha256sum -c -
+          unzip -q artifact.zip GT4-protected.zip
+      - name: Extract only signed IPA
+        env:
+          SETUP: ${{ secrets.GT4_IOS_SECRET }}
+        run: |
+          set -euo pipefail
+          umask 077
+          clean=$(printf '%s' "$SETUP" | tr -d '[:space:]')
+          unset SETUP
+          pass=${clean:24:32}
+          unset clean
+          [[ "$pass" =~ ^[a-f0-9]{32}$ ]] || exit 1
+          echo "::add-mask::$pass"
+          7z x -p"$pass" GT4-protected.zip GT4.ipa >/dev/null
+      - name: Validate app and installation endpoints
+        run: |
+          set -euo pipefail
+          cat > ota.py <<'PY'
+          import hashlib,hmac,os,plistlib,re,sys,zipfile
+          from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
+          from urllib.parse import quote,urlsplit
+          origin=sys.argv[1]
+          ipa=open('GT4.ipa','rb').read()
+          with zipfile.ZipFile('GT4.ipa') as z:
+              assert z.testzip() is None
+              assert 'Payload/gt4r.app/embedded.mobileprovision' in z.namelist()
+              assert 'Payload/gt4r.app/_CodeSignature/CodeResources' in z.namelist()
+              info=plistlib.loads(z.read('Payload/gt4r.app/Info.plist'))
+          assert info['CFBundleIdentifier']=='com.fsanches.gt4revisited'
+          assert info['UIDeviceFamily']==[1,2] and info['UIRequiresFullScreen~ipad']
+          assert info['UISupportedInterfaceOrientations~ipad']==['UIInterfaceOrientationLandscapeLeft','UIInterfaceOrientationLandscapeRight']
+          def payload(base):
+              item={'assets':[{'kind':'software-package','url':base+'/GT4.ipa'}],
+                    'metadata':{'bundle-identifier':info['CFBundleIdentifier'],'bundle-version':str(info['CFBundleVersion']),'kind':'software','title':'GT4 Revisited'}}
+              xml=plistlib.dumps({'items':[item]})
+              link='itms-services://?action=download-manifest&amp;url='+quote(base+'/manifest.plist',safe='')
+              html=f"""<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>GT4 Revisited</title><style>body{{background:#101620;color:white;font:18px system-ui;margin:15vh auto;padding:24px;max-width:440px}}small{{color:#88e4cb}}a{{display:block;text-align:center;background:#88e4cb;color:#101620;font-weight:700;padding:18px;border-radius:14px;text-decoration:none}}p{{line-height:1.5;color:#d0d9e3}}</style><small>iOS · AD HOC</small><h1>GT4 Revisited</h1><p>Abra esta página no Safari. Toque no botão e confirme a instalação no iPad.</p><a href="{link}">Instalar GT4</a><p>Confira o ícone na Tela de Início. Ao abrir o app, selecione sua ISO ou CHD.</p></html>"""
+              return {'':('text/html; charset=utf-8',html.encode()),'manifest.plist':('text/xml',xml),'GT4.ipa':('application/octet-stream',ipa)}
+          class Serve(BaseHTTPRequestHandler):
+              def log_message(self,*args):pass
+              def do_HEAD(self):self.do_GET()
+              def do_GET(self):
+                  path=urlsplit(self.path).path
+                  if path=='/ready':
+                      self.send_response(204);self.end_headers();return
+                  m=re.fullmatch(r'/([0-9a-f]{48})(?:/(manifest\.plist|GT4\.ipa)?)?',path)
+                  if not m or not hmac.compare_digest(hashlib.sha256(m[1].encode()).hexdigest(),os.environ['DIGEST']):
+                      self.send_error(404);return
+                  kind,data=payload(origin+'/'+m[1])[m[2] or '']
+                  total=len(data)
+                  r=re.fullmatch(r'bytes=(\d+)-(\d*)',self.headers.get('Range',''))
+                  if r:
+                      start=int(r[1]);end=min(total-1,int(r[2] or total-1))
+                      if start>end:self.send_error(416);return
+                      self.send_response(206);self.send_header('Content-Range',f'bytes {start}-{end}/{total}')
+                      data=data[start:end+1]
+                  else:self.send_response(200)
+                  self.send_header('Content-Type',kind)
+                  self.send_header('Cache-Control','private, no-store')
+                  self.send_header('X-Robots-Tag','noindex, nofollow')
+                  self.send_header('Accept-Ranges','bytes')
+                  self.send_header('Content-Length',str(len(data)));self.end_headers()
+                  if self.command=='GET':self.wfile.write(data)
+          if __name__=='__main__':ThreadingHTTPServer(('127.0.0.1',8765),Serve).serve_forever()
+          PY
+          python - https://example.org <<'PY'
+          import ota,plistlib,os,secrets,threading,urllib.request
+          token=secrets.token_hex(24)
+          os.environ['DIGEST']=ota.hashlib.sha256(token.encode()).hexdigest()
+          server=ota.ThreadingHTTPServer(('127.0.0.1',0),ota.Serve)
+          threading.Thread(target=server.serve_forever,daemon=True).start()
+          base='http://127.0.0.1:%d/%s'%(server.server_port,token)
+          get=lambda suffix:urllib.request.urlopen(base+suffix).read()
+          assert b'itms-services:' in get('')
+          assert plistlib.loads(get('/manifest.plist'))['items'][0]['assets'][0]['url']=='https://example.org/'+token+'/GT4.ipa'
+          assert get('/GT4.ipa')==ota.ipa
+          server.shutdown()
+          PY
+      - name: Open short-lived HTTPS endpoint
+        id: tunnel
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 3 https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-linux-amd64 -o cloudflared
+          chmod +x cloudflared
+          nohup ./cloudflared tunnel --no-autoupdate --protocol http2 --url http://127.0.0.1:8765 >tunnel.log 2>&1 </dev/null &
+          echo $! > tunnel.pid
+          for i in {1..40}; do
+            host=$(grep -Eo '[a-z0-9-]+\.trycloudflare\.com' tunnel.log | head -1 || true)
+            if [[ -n "$host" ]]; then break; fi
+            sleep 1
+          done
+          test -n "$host"
+          export DIGEST=129047d6b76186fd51a5e20e9dc96d105b3f0751181f7c249e16134df32001b3
+          nohup python ota.py "https://$host" >server.log 2>&1 </dev/null &
+          echo $! > server.pid
+          sleep 3
+          curl -fsS http://127.0.0.1:8765/ready || { tail -10 server.log; exit 1; }
+          for i in {1..24}; do
+            if curl --max-time 6 -fsS "https://$host/ready" -o /dev/null; then break; fi
+            if grep -q 'Registered tunnel connection' tunnel.log && [[ "$i" -ge 6 ]]; then
+              echo "::notice::Tunnel connected; verify public DNS from client"
+              break
+            fi
+            sleep 5
+          done
+          grep -q 'Registered tunnel connection' tunnel.log || { tail -8 tunnel.log; exit 1; }
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8765/)" = 404
+          echo "host=$host" >> "$GITHUB_OUTPUT"
+          date -u > ready.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.tunnel.outputs.host }}
+          path: ready.txt
+          retention-days: 1
+      - name: Keep endpoint available for 30 minutes
+        run: |
+          for i in {1..180}; do
+            kill -0 "$(cat server.pid)" "$(cat tunnel.pid)" || exit 1
+            sleep 10
+          done
+      - if: always()
+        run: |
+          for f in server.pid tunnel.pid; do
+            if test -s "$f"; then kill "$(cat "$f")" || true; fi
+          done
+          rm -f GT4.ipa GT4-protected.zip artifact.zip
