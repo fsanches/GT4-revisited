@@ -14,6 +14,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          repository: matt-pulsipher/GT4-revisited
+          ref: 6da25b6d1dc2690110f41f4a4203f889808ae56b # v0.4.0
           submodules: recursive
           persist-credentials: false
       - name: Toolchain
