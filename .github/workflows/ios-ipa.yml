@@ -8,6 +8,31 @@ permissions:
   contents: read
   actions: read
 jobs:
+  compatibility:
+    if: github.repository == 'fsanches/GT4-revisited' && github.actor == 'fsanches' && github.ref == 'refs/heads/chore/ios-ipa-actions'
+    runs-on: ubuntu-latest
+    steps:
+      - id: check
+        name: Check registered tablets privately
+        env:
+          SETUP: ${{ secrets.GT4_IOS_SECRET }}
+        run: |
+          python3 - <<'PY'
+          import hashlib,base64,os,plistlib,subprocess
+          data=base64.b64decode(os.environ.pop('SETUP').rsplit('.',1)[1])
+          xml=subprocess.check_output(['openssl','cms','-verify','-noverify','-inform','DER'],input=data)
+          ids=[i.lower() for i in plistlib.loads(xml)['ProvisionedDevices']]
+          with open(os.environ['GITHUB_OUTPUT'],'a') as f:
+              for name,n,digest in [('pro',25,'b341ba430f95fde4f4cf829a47d62d2da879087c91e0822d76b4a7f485898a8f'),('older',16,'99e5066fca70f5f2510772767c4b9d83129f98b3028c66790d7cc8fdc4650535')]:
+                  ok=any(hashlib.sha256(i[:n].encode()).hexdigest()==digest for i in ids)
+                  print(name+'='+str(ok).lower(),file=f)
+          PY
+      - name: Pro included
+        if: steps.check.outputs.pro == 'true'
+        run: echo included
+      - name: Older tablet included
+        if: steps.check.outputs.older == 'true'
+        run: echo included
   build:
     if: github.repository == 'fsanches/GT4-revisited'
     runs-on: macos-26-intel
@@ -19,7 +44,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: matt-pulsipher/GT4-revisited
-          ref: 6da25b6d1dc2690110f41f4a4203f889808ae56b # v0.4.0
+          ref: e12415834409fe9d778cc789f0360c9c8a831084 # v0.4.1
           submodules: recursive
           persist-credentials: false
       - name: Toolchain
@@ -241,7 +266,7 @@ jobs:
             sleep 1
           done
           test -n "$host"
-          export DIGEST=a371930219541bdf31cd6e63aaa1afbc669b81f64539cc0e0672aeaf5d815217
+          export DIGEST=b41bd2e5940a33dcffae566aecb3f159699a1aec7f6991079e7b604afb53dde8
           nohup python ota.py "https://$host" >server.log 2>&1 </dev/null &
           echo $! > server.pid
           sleep 3
