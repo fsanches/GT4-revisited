@@ -2,13 +2,39 @@ name: Sign personal iOS archive
 on:
   push:
     branches: [chore/ios-ipa-actions]
-    paths: ['.github/sign-request']
+    paths: ['.github/sign-request', '.github/workflows/sign-ios.yml']
   workflow_dispatch:
 permissions:
   actions: read
   contents: read
 jobs:
+  verify:
+    if: github.repository == 'fsanches/GT4-revisited' && github.actor == 'fsanches' && github.ref == 'refs/heads/chore/ios-ipa-actions'
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    outputs:
+      artifact: ${{ steps.check.outputs.artifact }}
+      digest: ${{ steps.check.outputs.digest }}
+    steps:
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          url="repos/$GITHUB_REPOSITORY/actions/runs/52031913613"
+          for i in {1..190}; do
+            run=$(gh api "$url")
+            jq -e '.head_sha=="e1b6cb7dc63816f05a1a70b716401ec7a83ed290" and .workflow_id==467525746 and .run_attempt==1' <<< "$run" >/dev/null
+            if jq -e '.status=="completed"' <<< "$run" >/dev/null; then break; fi
+            sleep 30
+          done
+          jq -e '.conclusion=="success"' <<< "$run" >/dev/null
+          gh api "$url/artifacts" | jq -er '
+            [.artifacts[] | select(.name=="gt4r-ios-unsigned" and .expired==false)] |
+            select(length==1) | .[0] | select(.digest|test("^sha256:[0-9a-f]{64}$")) |
+            "artifact=\(.id)\ndigest=\(.digest[7:])"' >> "$GITHUB_OUTPUT"
   sign:
+    needs: verify
     if: github.repository == 'fsanches/GT4-revisited' && github.actor == 'fsanches' && github.ref == 'refs/heads/chore/ios-ipa-actions'
     runs-on: macos-26-intel
     timeout-minutes: 15
@@ -19,8 +45,8 @@ jobs:
         run: |
           set -euo pipefail
           command -v 7zz || command -v 7z || brew install sevenzip
-          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17822403816/zip" > build.zip
-          echo '96af9ca44c664bf6588aa08256fad22a3631e2edb6dd6d58418304512824e711  build.zip' | shasum -a 256 -c -
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/${{ needs.verify.outputs.artifact }}/zip" > build.zip
+          echo '${{ needs.verify.outputs.digest }}  build.zip' | shasum -a 256 -c -
           unzip -q build.zip gt4r-ios-unsigned.ipa
           ditto -x -k gt4r-ios-unsigned.ipa .
           app=Payload/gt4r.app
