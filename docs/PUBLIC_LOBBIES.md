@@ -14,7 +14,17 @@ Add **Browse public races** beside **Join with code**. Show only compatible, joi
 
 The existing code still works for friends using a compatible, unmodified client. LAN discovery stays unchanged. Older clients won't advertise or browse automatically.
 
-## What the relay would need
+## Reference implementation and a smaller trial
+
+RetroArch separates room discovery from the connection itself. Its [host announcement loop](https://github.com/libretro/RetroArch/blob/7f9cbc9a882ceb8d51edf1ddccedbf18a7bd3c5e/network/netplay/netplay_frontend.c#L10473-L10478) checks the public announcement setting and [posts room metadata](https://github.com/libretro/RetroArch/blob/7f9cbc9a882ceb8d51edf1ddccedbf18a7bd3c5e/network/netplay/netplay_frontend.c#L9965). The [menu refresh](https://github.com/libretro/RetroArch/blob/7f9cbc9a882ceb8d51edf1ddccedbf18a7bd3c5e/menu/cbs/menu_cbs_ok.c#L8329) requests a list. Libretro’s [Go lobby service](https://github.com/libretro/netplay-lobby-server-go/blob/17fdd8dae59b420a0f0de97fb2ee83f385a9e520/controller/sessioncontroller.go#L54-L62) has separate routes for announcements, listings and tunnels. It [expires stale records](https://github.com/libretro/netplay-lobby-server-go/blob/17fdd8dae59b420a0f0de97fb2ee83f385a9e520/domain/sessiondomain.go#L192-L198).
+
+Could we trial the same UX with a separate, opt-in directory before changing the relay? A host would explicitly publish a regular invitation. A guest would pick a row and the client would pass that invitation to the existing join flow. The directory would handle discovery only. No racing traffic would pass through it. If the directory is down, invite-only play and LAN should still work.
+
+A stock host could opt in by posting their own invite through a small web form. A stock guest could copy it or follow a supported join link. Neither needs a custom build for that path. The in-game list requires client support. Never infer consent from the existence of a relay session.
+
+**Trade-off:** a separate directory cannot verify ownership solely from knowing a code. Treat manually posted listings as unverified, require short expiry and support abuse reports. Removing a listing stops discovery, but anyone who already received the invitation can reuse it while it remains valid. For stronger host control, consider the integrated option below.
+
+## Optional relay integration
 
 The current relay connects players who already have an invitation. A client-only change cannot tell which hosts welcome strangers. Could the shared engine and relay support an optional directory of explicitly listed sessions?
 
@@ -34,6 +44,6 @@ The current relay connects players who already have an invitation. A client-only
 
 ## Questions for maintainers
 
-Would you be open to hosting opt-in listings on the existing relay? Should the first implementation live in GT3 Revisited's shared networking layer, with a separate GT4 UI change? What operational limits would make a small trial practical?
+Would you prefer a separate directory trial or opt-in listings on the existing relay? Should the first implementation live in GT3 Revisited's shared networking layer, with a separate GT4 UI change? What operational limits would make a small trial practical?
 
 This proposal covers discovery only. It does not require a new account, a separate website, ranked matchmaking or a dedicated race server.
