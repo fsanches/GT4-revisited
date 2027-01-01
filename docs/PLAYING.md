@@ -953,6 +953,7 @@ maker = Mazda                ; a maker of the game: its dealer sells the car (el
 year = 2026
 price = 31500                ; credits (the donor's when left out)
 category = tuning            ; normal | racing | tuning | concept
+roof = fixed                 ; fixed | convertible | open (omit to keep the donor's roof type)
 donor = impreza_wrx_sti_00   ; needed: every part the file leaves out is the donor's (gt4tool car <disc> lists the labels)
 model = rx8_03               ; optional: another car of the disc whose body and paints it has (else the donor's)
 engine_fits_donor = rx8_03   ; optional: another car of the disc whose NA/turbo/supercharger/intercooler upgrades
@@ -1157,6 +1158,14 @@ which the donor itself may not.
 category. For a road car with a removable spoiler, put the original spoiler only in the default body and model the
 stays from the boot surface to the `wing` mount in `wing_body`.
 The two roots can reuse unchanged meshes. GT4R does not identify a spoiler from mesh names.
+
+For a coupe built on a convertible donor, set `roof = fixed` in `[car]` to remove Arcade's roof choice and
+keep the closed body in races. Use `roof = convertible` for the Arcade choice. The open body appears in
+one- or two-car races outside dirt courses and split-screen battles. Use `roof = open` to request the open
+body even in a full field. Mod cars with this setting can still enter event halls.
+
+The body model needs an open version on the disc for the switch to be visible. A custom GLB stays the same
+with either roof choice. Driver visibility is independent of the roof setting.
 
 `[model] driver = no` hides the driver in races and replays, even on a borrowed body. `yes` keeps the usual driver.
 For a custom body, `[model] driver = left` or `right` sets the driver's side and takes precedence over
