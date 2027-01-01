@@ -23,10 +23,13 @@ jobs:
           xml=subprocess.check_output(['openssl','cms','-verify','-noverify','-inform','DER'],input=data)
           ids=[i.lower() for i in plistlib.loads(xml)['ProvisionedDevices']]
           with open(os.environ['GITHUB_OUTPUT'],'a') as f:
-              for name,n,digest in [('pro',25,'b341ba430f95fde4f4cf829a47d62d2da879087c91e0822d76b4a7f485898a8f'),('older',16,'99e5066fca70f5f2510772767c4b9d83129f98b3028c66790d7cc8fdc4650535')]:
+              for name,n,digest in [('phone',25,'eff5ec4a2d38716e3c70f343243c5a47b781d012aadf1aa2e6c1374916f2cf7a'),('pro',25,'b341ba430f95fde4f4cf829a47d62d2da879087c91e0822d76b4a7f485898a8f'),('older',16,'99e5066fca70f5f2510772767c4b9d83129f98b3028c66790d7cc8fdc4650535')]:
                   ok=any(hashlib.sha256(i[:n].encode()).hexdigest()==digest for i in ids)
                   print(name+'='+str(ok).lower(),file=f)
           PY
+      - name: iPhone included
+        if: steps.check.outputs.phone == 'true'
+        run: echo included
       - name: Pro included
         if: steps.check.outputs.pro == 'true'
         run: echo included
