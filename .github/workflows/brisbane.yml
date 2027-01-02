@@ -1,0 +1,24 @@
+name: Brisbane relay smoke test
+on:
+  push:
+    branches: [chore/ios-ipa-actions]
+    paths: ['community/brisbane.sh', '.github/workflows/brisbane.yml']
+permissions:
+  contents: read
+jobs:
+  relay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Start and check server twice
+        run: |
+          bash community/brisbane.sh
+          bash community/brisbane.sh
+          cd "$HOME/gt4-brisbane/server"
+          grep -Fx 'mods = on' .community/server/rules.ini
+          grep -Fx 'games = gt4' .community/server/rules.ini
+          docker compose logs relay | grep -F 'listening on UDP 47631'
+          docker compose down
