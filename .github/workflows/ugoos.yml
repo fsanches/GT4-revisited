@@ -1,0 +1,42 @@
+name: Ugoos GT4 Community arm64
+on:
+  push:
+    branches: [chore/ios-ipa-actions]
+    paths: ['.github/workflows/ugoos.yml']
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: matt-pulsipher/GT4-revisited
+          ref: 3fb1a4d501af87ede6ed827035464f37375dcb57
+          submodules: recursive
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: zulu
+          java-version: '21'
+      - name: Install native tooling
+        run: |
+          "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --install "ndk;27.0.12077973" "cmake;3.22.1"
+          android/fetch-sdl.sh
+      - name: Build arm64
+        working-directory: android
+        run: ./gradlew --no-daemon --max-workers=3 assembleDebug -Pabis=arm64-v8a
+      - name: Verify APK and record checksum
+        run: |
+          cp android/app/build/outputs/apk/debug/*.apk GT4R-community-arm64.apk
+          "$(find "$ANDROID_SDK_ROOT/build-tools" -name apksigner | sort -V | tail -1)" verify GT4R-community-arm64.apk
+          unzip -Z1 GT4R-community-arm64.apk | grep '^lib/arm64-v8a/'
+          sha256sum GT4R-community-arm64.apk | tee SHA256SUMS >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GT4R-community-arm64
+          path: |
+            GT4R-community-arm64.apk
+            SHA256SUMS
+          retention-days: 7
