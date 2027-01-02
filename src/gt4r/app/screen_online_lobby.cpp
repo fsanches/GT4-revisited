@@ -35,6 +35,7 @@
 #include "gt4r/net/identity.h"
 #include "gt4r/net/presence_text.h"
 #include "gt4r/sim/session.h"
+#include "net/saved_servers.h"
 #include "net/socket.h"
 #include "vfs/gamebanana_install.h"
 
@@ -87,7 +88,7 @@ public:
         read_config(app.config());
         if (!available_) status("This disc has no online races", true);
         // Too old for the relay: said at once, every time Online battle opens.
-        else if (updates().required() && !app.scripted()) updates().open_dialog();
+        else if (updates().required() && !app.scripted() && gt3r::net::official_server(online_server(app.config()))) updates().open_dialog();
     }
 
     ~OnlineLobbyScreen() override {

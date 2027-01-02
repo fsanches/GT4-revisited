@@ -2,6 +2,7 @@
 // game's own settings (volumes, units, the race display, the picture, the aids, the button configurations). Kept in config.ini and
 // applied at once, except where a row says when.
 
+#include "net/saved_servers.h"
 #include "gt4r/app/app.h"
 #include "gt4r/app/car_picker.h"
 #include "gt4r/campaign/campaign.h"
@@ -1067,10 +1068,11 @@ private:
         rows_.heading("Online battle");
         {
             const std::string now = online_server(app.config());
-            std::vector<std::pair<std::string, std::string>> servers{{"", "None"}, {kOfferedServer, kOfferedServer}};
-            if (!now.empty() && now != kOfferedServer) servers.emplace_back(now, now);
+            std::vector<std::pair<std::string, std::string>> servers;
+            for (const gt3r::net::SavedServers saved(app.config()); const auto& address : saved.addresses)
+                servers.emplace_back(address, address.empty() ? "None" : address);
             rows_.pick("Relay server", servers, now, [a](const std::string& v) {
-                a->config().set("online", "server", v);
+                gt3r::net::SavedServers(a->config()).select(a->config(), v);
                 a->save_config();
             });
         }

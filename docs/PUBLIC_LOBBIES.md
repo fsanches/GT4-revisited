@@ -1,4 +1,13 @@
-# Proposal for discussion — opt-in public lobbies
+# Community Servers
+
+The first implementation builds on the original proposal by fsanches below. Operators can
+[run the shared relay](../engine/gt3r/tools/gt3r-relay/README.md) for all three games.
+Use **Online battle → Relay server → Add server** to save an address. Public races appear
+only on a selected community relay with discovery enabled. The official relay stays invite-only.
+Each host chooses whether to list, and can withdraw the listing while keeping the invite code.
+The directory gives guests a temporary listing ID. There is no global server list.
+
+## Original proposal for discussion — opt-in public lobbies
 
 ## The problem
 
