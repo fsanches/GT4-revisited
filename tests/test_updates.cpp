@@ -229,6 +229,9 @@ TEST(updates_relay_holds_us_to_our_versions) {
 TEST(community_gt4_public_session) {
     rv::RelayServer server;
     server.set_community("Weekend Club");
+    rv::CommunityRules rules;
+    rules.stock = true;
+    server.apply_rules(rules);
     if (!test::on_free_port([&](u16 port) { return server.open(port); })) SKIP("no UDP sockets here");
     const std::string at = "127.0.0.1:" + std::to_string(server.port());
     rv::Session host, guest;
@@ -248,6 +251,7 @@ TEST(community_gt4_public_session) {
         return false;
     };
     CHECK(host.host_via(at, "One", "", 0));
+    host.set_profile(12, false);
     CHECK(pump([&] { return host.can_list(); }));
     rv::Settings settings;
     settings.course = "tsukuba";
@@ -261,8 +265,15 @@ TEST(community_gt4_public_session) {
     if (browser.rooms.empty()) return;
     CHECK(browser.name == "Weekend Club" && browser.rooms.front().course == "tsukuba");
     CHECK(guest.join_code(at, "", "Two", "", 0, nullptr, {}, browser.rooms.front().id));
+    guest.set_profile(13, false);
     CHECK(pump([&] { return guest.my_id() == 1; }));
     CHECK(guest.session_code().empty());
+    CHECK(host.no_mods() && guest.no_mods() && browser.stock);
+    CHECK(!host.settings().allow_mods);
+    CHECK(pump([&] { return !guest.settings().allow_mods; }));
+    rules.bans[13] = 0;
+    server.apply_rules(rules);
+    CHECK(pump([&] { return !guest.active() && host.players().size() == 1; }));
 }
 
 TEST(updates_relay_joins_our_own_line) {

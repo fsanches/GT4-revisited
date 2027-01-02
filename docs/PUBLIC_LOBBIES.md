@@ -7,6 +7,9 @@ only on a selected community relay with discovery enabled. The official relay st
 Each host chooses whether to list, and can withdraw the listing while keeping the invite code.
 The directory gives guests a temporary listing ID. There is no global server list.
 
+Stock servers require all mods for this disc to be disabled. This includes private sessions.
+Use **Report player** in the lobby to send a complaint to that server’s operator.
+
 ## Original proposal for discussion — opt-in public lobbies
 
 ## The problem
