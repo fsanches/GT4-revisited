@@ -1036,7 +1036,7 @@ private:
             if (d.mod == DiscMod::SpecII) {
                 rows_.info("Spec II was created by TheAdmiester and the Spec II Mod contributors.", "");
                 rows_.info("Spec II in GT4 Revisited is an independent implementation of the game, not an emulator.", "");
-                rows_.info("Please report bugs to matt-pulsipher/GT4-Revisited on GitHub.", "");
+                rows_.info("Player guide: github.com/matt-pulsipher/GT4-revisited", "");
             }
         }
         rows_.action("Open disc image", "ISO or CHD", "choose file", [a] { a->show_open_dialog(); });

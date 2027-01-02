@@ -15,13 +15,12 @@ The menus omit demo replays, license demonstrations, two-player races and LAN ba
 Gran Turismo 4 Spec II was originally created by TheAdmiester and the Spec II Mod contributors.
 To play Spec II 1.10, apply the Spec II patch to your own image of the Online Public Test.
 GT4 Revisited includes neither the disc image nor the patch. The first time you open Spec II,
-read the notice and choose *I agree*. You can find the credits and issue tracker in *Settings > Disc & saves*.
+read the notice and choose *I agree*. You can find the credits and project information in *Settings > Disc & saves*.
 
 Spec II in GT4 Revisited is an independent implementation of the game, not an emulator.
 It runs an adaptation of the original mod, not the original code on the disc.
-If you encounter a bug while playing Spec II in GT4 Revisited, please report it to
-[matt-pulsipher/GT4-Revisited](https://github.com/matt-pulsipher/GT4-revisited/issues) on GitHub.
-Please do not send these reports to TheAdmiester or the Spec II maintainers.
+See [Known problems](#known-problems) for limitations of GT4 Revisited. Please do not
+send reports about this adaptation to TheAdmiester or the Spec II maintainers.
 
 GT4 Revisited intentionally restores the driver in the Jay Leno Tank Car '03 using
 [the driver on your Spec II disc](formats/spec_ii.md#assets). The steering wheel turns with the driver's
@@ -426,9 +425,7 @@ open until pending unlocks sync. RetroAchievements may show an
 [Unknown Emulator warning](https://docs.retroachievements.org/general/recomps-and-decomps#registering-your-user-agent)
 until it recognizes this app's name.
 
-Report problems specific to GT4 Revisited on the
-[project issue tracker](https://github.com/matt-pulsipher/GT4-revisited/issues).
-Include your disc region, game version and the name of the achievement.
+When testing a fix, note the disc region, game version and achievement name in your pull request.
 Keep login files and account details private.
 
 ## GT Mode campaigns
