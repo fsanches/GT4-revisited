@@ -250,14 +250,19 @@ TEST(community_gt4_public_session) {
         }
         return false;
     };
+    auto one = rv::CommunityIdentity::generate(), two = rv::CommunityIdentity::generate();
+    rules.access = rv::CommunityRules::Access::Approval;
+    rules.members = {one->player(), two->player()};
+    CHECK(server.apply_rules(rules));
     CHECK(host.host_via(at, "One", "", 0));
-    host.set_profile(12, false);
+    host.set_profile(one, false);
     CHECK(pump([&] { return host.can_list(); }));
     rv::Settings settings;
     settings.course = "tsukuba";
     host.set_settings(settings);
     host.list_publicly(true, 6);
     rv::CommunityBrowser browser(at);
+    browser.identity = two;
     CHECK(pump([&] {
         browser.poll(guest);
         return !browser.rooms.empty();
@@ -265,13 +270,13 @@ TEST(community_gt4_public_session) {
     if (browser.rooms.empty()) return;
     CHECK(browser.name == "Weekend Club" && browser.rooms.front().course == "tsukuba");
     CHECK(guest.join_code(at, "", "Two", "", 0, nullptr, {}, browser.rooms.front().id));
-    guest.set_profile(13, false);
+    guest.set_profile(two, false);
     CHECK(pump([&] { return guest.my_id() == 1; }));
     CHECK(guest.session_code().empty());
     CHECK(host.no_mods() && guest.no_mods() && browser.stock);
     CHECK(!host.settings().allow_mods);
     CHECK(pump([&] { return !guest.settings().allow_mods; }));
-    rules.bans[13] = 0;
+    rules.bans[two->player()] = 0;
     server.apply_rules(rules);
     CHECK(pump([&] { return !guest.active() && host.players().size() == 1; }));
 }

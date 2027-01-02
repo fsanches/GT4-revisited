@@ -7,6 +7,11 @@ only on a selected community relay with discovery enabled. The official relay st
 Each host chooses whether to list, and can withdraw the listing while keeping the invite code.
 The directory gives guests a temporary listing ID. There is no global server list.
 
+Restricted servers show **Request membership** or **Enter membership invitation**.
+Use the 32-character invitation here. A race code works only after admission.
+Keep the private `community-*.key` files in your game data folder safe.
+Each game and server address has a separate identity.
+
 Stock servers require all mods for this disc to be disabled. This includes private sessions.
 Use **Report player** in the lobby to send a complaint to that server’s operator.
 
