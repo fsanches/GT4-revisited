@@ -252,6 +252,7 @@ TEST(community_gt4_public_session) {
     };
     auto one = rv::CommunityIdentity::generate(), two = rv::CommunityIdentity::generate();
     rules.access = rv::CommunityRules::Access::Approval;
+    rules.games = {"gt4r"};
     rules.members = {one->player(), two->player()};
     CHECK(server.apply_rules(rules));
     CHECK(host.host_via(at, "One", "", 0));
