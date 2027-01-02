@@ -4321,8 +4321,12 @@ public:
         if (mount_ == kTvView) replay_camera_.reset();
         view_cut_ = true;
     }
-    // [cameras] race_views: the game's three views, or ours as well; in_car_shake.
-    void set_view_options(bool all, bool shake) { all_views_ = all, camera_.set_shake(shake); }
+    // [cameras] race_views: the game's three views, or ours as well; in_car_shake; look_around (all, or car visible too).
+    void set_view_options(bool all, bool shake, bool look_all, bool keep_body) {
+        all_views_ = all;
+        camera_.set_shake(shake);
+        camera_.set_look_all(look_all, keep_body);
+    }
     // Looking aside: the controller's left and right views, and a free right stick.
     void set_look(bool left, bool right, float x, float y) { camera_.set_sideways(left, right), camera_.set_stick(x, y); }
 
@@ -6381,7 +6385,9 @@ public:
             results_asked_ = true, read_results_ahead(app);
         if (race_) {
             const auto word = [&](const char* key, const char* otherwise) { return gt3r::to_lower(app.config().get("cameras", key).value_or(otherwise)); };
-            race_->set_view_options(word("race_views", "original") == "all", word("in_car_shake", "on") != "off");
+            const std::string look_around = word("look_around", "original");
+            race_->set_view_options(word("race_views", "original") == "all", word("in_car_shake", "on") != "off",
+                                    look_around == "all" || look_around == "all_car_visible", look_around == "all_car_visible");
             race_->allow_mod_visuals(!editor_ && !free_photo_ && !benchmark_);
         }
         if (race_) race_->set_lap_named(settings_.display.config), race_->age_notice(dt);
