@@ -32,6 +32,8 @@
 #include "base/file.h"
 #include "base/log.h"
 #include "base/log_file.h"
+#include "base/diagnostics.h"
+#include "gt4r/save/save_library.h"
 #include "gt3r_version.h"
 #include "gt4r_version.h"
 #include "platform/document_tree.h"
@@ -327,7 +329,9 @@ private:
         }
     }
 
+    std::optional<gt3r::Diagnostics> diagnostics_;
     void build(App& app) {
+        if (diagnostics_ && (page_ != kDisc || !discs_known_ || saves_view_.folder != app.save_dir())) diagnostics_.reset();
         rows_.rows.clear();
         page_title_.clear();
         selected_mod_.clear();
@@ -1102,6 +1106,33 @@ private:
             rows_.action("Copy logs to clipboard", "", "copy", [this, log, before] { copy_logs(log, before); });
         }
         rows_.info("Settings file", app.config_path());
+        if (!diagnostics_) {
+            rows_.action("Export diagnostics", "Local ZIP", "preview", [this, a] {
+                const auto* disc = a->disc() ? &a->disc()->info() : nullptr;
+                diagnostics_.emplace(a->data_dir(), a->config(), a->vfs(), disc ? disc->serial : "", disc ? disc->version : "");
+                if (!disc) return;
+                save::SaveLibrary library(a->games_dir(), disc->product);
+                for (const auto& card : library.cards())
+                    diagnostics_->add_card(library.game_file(card), fs::path(card).filename().string());
+                diagnostics_->scan(a->games_dir() + "replays", gt3r::Diagnostics::Kind::GT4Replay);
+            });
+        } else {
+            auto& d = *diagnostics_;
+            rows_.action("Cancel export", "Nothing is uploaded", "cancel", [this] { diagnostics_.reset(); });
+            rows_.info("Build, disc, active mods, video settings and filtered logs", "");
+            if (d.choices.size() > 1)
+                rows_.choice("Attachment", d.choices, d.selected, [this](size_t i) { diagnostics_->selected = i; });
+            if (d.selected) rows_.info("Attachments may include player names.", "");
+            for (const auto& line : Ui::wrap(d.contents(), 560)) rows_.info(line, "");
+            rows_.action("Create local ZIP", "Data folder / diagnostics", "save", [this, a] {
+                const auto path = diagnostics_->write();
+                if (path.empty()) return say("Export failed. Check storage and the selected file.", true);
+                diagnostics_.reset();
+                select_label_ = "Export diagnostics";
+                say("Saved diagnostics/" + path.substr(path.find_last_of('/') + 1));
+                show(*a, a->data_dir() + "diagnostics");
+            });
+        }
         about_rows();
     }
 
