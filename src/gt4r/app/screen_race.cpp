@@ -4396,11 +4396,12 @@ public:
             c.up = {u.x * co - r.x * si, u.y * co - r.y * si, u.z * co - r.z * si};
             cars = rocked_, posed = rocked_;
         }
-        race::ViewPose pose = current_pose(posed, look_back);
+        bool trackside = false;
+        race::ViewPose pose = current_pose(posed, look_back, &trackside);
         // (A cut is shown at once: two shots of one trackside camera stand too close together for blend_poses to tell.)
         const bool blended = blend && !view_cut_ && start_prev_.active() == start_camera_.active();
         if (blended) pose = race::blend_poses(previous_pose(look_back), pose, blend_);
-        mod_camera(pose, posed, blended ? blend_ : 1.0f);
+        if (mod_camera(pose, posed, blended ? blend_ : 1.0f)) trackside = false;
         // A cut's dissolve: the last picture frozen at the cut, over the new one as it fades. Its weight falls from 1 to 0 by the
         // frame's time over the dissolve's seconds and the frozen picture is drawn at its square (RacePS2Base::vf108 0x342B28;
         // Prologue's alike, 0x3810F8).
@@ -4433,7 +4434,7 @@ public:
                 }
                 world_->set_lens(lens);
             }
-            world_->render(ui, rect, cars, pose, focus(), pose.body_hidden ? int(focus()) : -1, -1, covered, covered && dissolve_near());
+            world_->render(ui, rect, cars, pose, focus(), pose.body_hidden ? int(focus()) : -1, -1, covered, covered && dissolve_near(), trackside);
         }
         // A license test's end: the picture fades out and in round its staff coming out (race +0xCF54); its replay's fades out
         // with it and ends there.
@@ -4820,12 +4821,12 @@ public:
 
     // Camera mods (docs/OVERLAYS.md in the engine, on_camera): offline single-view races, watched races and replays. The
     // change is the picture's only: the cameras' own state and the simulation never see it.
-    void mod_camera(race::ViewPose& pose, std::span<const race::CarState> cars, float blend) {
+    bool mod_camera(race::ViewPose& pose, std::span<const race::CarState> cars, float blend) {
         namespace overlay = gt3r::overlay;
         if (!app_ || !mod_visuals_allowed_ || net_ || setup_.online || menu_scene_ || page_demo_ || setup_.eye || cars.empty() ||
             !app_->overlays.camera_active()) {
             mod_camera_cut_ = true;
-            return;
+            return false;
         }
         const size_t f = focus() < cars.size() ? focus() : 0;
         const race::CarState& me = cars[f];
@@ -4847,7 +4848,9 @@ public:
         c.has_wheels = true;
         for (size_t i = 0; i < 4; ++i) c.wheels[i] = {me.wheels[i].travel, me.wheels[i].on_ground};
         overlay::CameraPose out;
-        if (app_->overlays.camera(c, out)) pose.eye = out.eye, pose.view = out.view, pose.fov = out.fov;
+        if (!app_->overlays.camera(c, out)) return false;
+        pose.eye = out.eye, pose.view = out.view, pose.fov = out.fov;
+        return true;
     }
     // The screen's camera editor, free photo mode and benchmark keep the game's own views.
     void allow_mod_visuals(bool on) { mod_visuals_allowed_ = on; }
@@ -4855,7 +4858,7 @@ public:
     const char* mod_view_ = "other"; // (current_pose's view for the mods: overlay::Camera::view)
 
     // The camera now: the opening shots, the replay cameras, or the car's view.
-    race::ViewPose current_pose(std::span<const race::CarState> cars, bool look_back) {
+    race::ViewPose current_pose(std::span<const race::CarState> cars, bool look_back, bool* trackside = nullptr) {
         const size_t f = focus() < cars.size() ? focus() : 0;
         const race::CarState& me = cars[f];
         const render::Mat4 body = world_->visual(f).body_matrix(me);
@@ -4882,6 +4885,11 @@ public:
         if (!posed && view == kTvView && tv_valid_) {
             pose = tv_pose_, posed = true;
             const race::ReplayRecord* r = replay_camera_.record();
+            if (trackside && !setup_.eye) {
+                using Kind = race::DiveDirector::Kind;
+                *trackside = diving() ? dive_.kind() == Kind::Point || dive_.kind() == Kind::Fixed
+                                      : r && !r->car_frame() && r->looks_at_car();
+            }
             name = !r ? "other" : r->looks_at_car() ? "trackside" : r->car_frame() ? "onboard" : "other";
         }
         // Prologue's shots: a lens of A degrees shows 10 / 7 of the width ours does (✔ against the original's start, grid page and
