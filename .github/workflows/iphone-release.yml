@@ -1,4 +1,4 @@
-name: iPhone release 0.5.0
+name: iPhone release 0.5.1 Community
 on:
   workflow_dispatch:
   push:
@@ -39,7 +39,7 @@ jobs:
   build:
     if: github.repository == 'fsanches/GT4-revisited'
     runs-on: macos-26-intel
-    timeout-minutes: 90
+    timeout-minutes: 150
     outputs:
       artifact: ${{ steps.save.outputs.artifact-id }}
       digest: ${{ steps.save.outputs.artifact-digest }}
@@ -47,7 +47,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: matt-pulsipher/GT4-revisited
-          ref: 7f7b9cb70d41f945f3076fa240510d98d77459ad # v0.5.0
+          ref: 3fb1a4d501af87ede6ed827035464f37375dcb57 # master with community servers
           submodules: recursive
           persist-credentials: false
       - name: Toolchain
@@ -213,7 +213,7 @@ jobs:
                     'metadata':{'bundle-identifier':info['CFBundleIdentifier'],'bundle-version':str(info['CFBundleVersion']),'kind':'software','title':'GT4 Revisited'}}
               xml=plistlib.dumps({'items':[item]})
               link='itms-services://?action=download-manifest&amp;url='+quote(base+'/manifest.plist',safe='')
-              html=f"""<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>GT4 Revisited</title><style>body{{background:#101620;color:white;font:18px system-ui;margin:15vh auto;padding:24px;max-width:440px}}small{{color:#88e4cb}}a{{display:block;text-align:center;background:#88e4cb;color:#101620;font-weight:700;padding:18px;border-radius:14px;text-decoration:none}}p{{line-height:1.5;color:#d0d9e3}}</style><small>iOS · AD HOC</small><h1>GT4 Revisited 0.5.0</h1><p>Abra esta página no Safari. Toque no botão e confirme a instalação no iPhone.</p><a href="{link}">Instalar GT4</a><p>Confira o ícone na Tela de Início. Ao abrir o app, selecione sua ISO ou CHD.</p></html>"""
+              html=f"""<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="referrer" content="no-referrer"><title>GT4 Revisited</title><style>body{{background:#101620;color:white;font:18px system-ui;margin:15vh auto;padding:24px;max-width:440px}}small{{color:#88e4cb}}a{{display:block;text-align:center;background:#88e4cb;color:#101620;font-weight:700;padding:18px;border-radius:14px;text-decoration:none}}p{{line-height:1.5;color:#d0d9e3}}</style><small>iOS · AD HOC</small><h1>GT4 Revisited 0.5.1 Community</h1><p>Abra esta página no Safari. Toque no botão e confirme a instalação no iPhone.</p><a href="{link}">Instalar GT4</a><p>Confira o ícone na Tela de Início. Ao abrir o app, selecione sua ISO ou CHD.</p></html>"""
               return {'':('text/html; charset=utf-8',html.encode()),'manifest.plist':('text/xml',xml),'GT4.ipa':('application/octet-stream',ipa)}
           class Serve(BaseHTTPRequestHandler):
               def log_message(self,*args):pass
@@ -269,7 +269,7 @@ jobs:
             sleep 1
           done
           test -n "$host"
-          export DIGEST=b86e9b077ba119426c14f48fd085eb45926e13e6f8246360ef6c58e76adaa0f6
+          export DIGEST=0e8e199d51612d3c485ab2cb4b018cf032e5a5002cf681349dc00ef06071c0e7
           nohup python ota.py "https://$host" >server.log 2>&1 </dev/null &
           echo $! > server.pid
           sleep 3
